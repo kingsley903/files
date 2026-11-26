@@ -139,7 +139,7 @@ class WhatsAppReplyListenerService : NotificationListenerService() {
         try {
             val turns = synchronized(lock) {
                 val list = history.get(sender) ?: mutableListOf<ChatTurn>().also { history.put(sender, it) }
-                list.add(ChatTurn("user", text))
+                list.add(ChatTurn("user", "OTHER PERSON: $text"))
                 trimHistory(list)
                 list.toList()
             }
@@ -157,18 +157,19 @@ class WhatsAppReplyListenerService : NotificationListenerService() {
             }
 
             delay(settings.replyDelayMs.coerceIn(0L, MAX_DELAY_MS))
-            sendReply(action, input, reply)
+            val cleanReply = stripSpeakerPrefix(reply)
+            sendReply(action, input, cleanReply)
 
             synchronized(lock) {
                 val list = history.get(sender)
                 if (list != null) {
-                    list.add(ChatTurn("assistant", reply))
+                    list.add(ChatTurn("assistant", "KINGSLEY: $cleanReply"))
                     trimHistory(list)
                 }
-                lastOwnReply[sender] = reply
+                lastOwnReply[sender] = cleanReply
                 lastHandledAt[sender] = SystemClock.elapsedRealtime()
             }
-            ActivityLog.add("Replied", "$sender: ${reply.take(80)}")
+            ActivityLog.add("Replied", "$sender: ${cleanReply.take(80)}")
         } catch (e: CancellationException) {
             throw e
         } catch (e: PendingIntent.CanceledException) {
@@ -184,6 +185,9 @@ class WhatsAppReplyListenerService : NotificationListenerService() {
         while (list.size > MAX_HISTORY) list.removeAt(0)
         while (list.isNotEmpty() && list[0].role != "user") list.removeAt(0)
     }
+
+    private fun stripSpeakerPrefix(text: String): String =
+        text.removePrefix("KINGSLEY:").removePrefix("OTHER PERSON:").trimStart()
 
     private fun sendReply(action: Notification.Action, input: RemoteInput, reply: String) {
         val intent = Intent()
